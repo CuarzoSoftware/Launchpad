@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Launchpad
+Comment=Find and open your apps
+Exec=cz-launchpad
+Icon=appgrid
+Categories=Utility;
+OnlyShowIn=Cuarzo;
+StartupNotify=false
