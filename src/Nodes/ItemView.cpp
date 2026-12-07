@@ -160,9 +160,23 @@ void ItemView::setTarget(SkPoint pos, bool jump) noexcept
     if (jump && m_pos != pos)
     {
         m_pos = pos;
-        layout().setPosition(YGEdgeLeft, std::round(m_pos.x()));
-        layout().setPosition(YGEdgeTop, std::round(m_pos.y()));
+        applyPos();
     }
+}
+
+void ItemView::setOrigin(SkPoint origin) noexcept
+{
+    if (m_origin == origin)
+        return;
+
+    m_origin = origin;
+    applyPos();
+}
+
+void ItemView::applyPos() noexcept
+{
+    layout().setPosition(YGEdgeLeft, std::round(m_pos.x() - m_origin.x()));
+    layout().setPosition(YGEdgeTop, std::round(m_pos.y() - m_origin.y()));
 }
 
 bool ItemView::step(SkScalar k) noexcept
@@ -177,8 +191,7 @@ bool ItemView::step(SkScalar k) noexcept
     else
         m_pos += left * k;
 
-    layout().setPosition(YGEdgeLeft, std::round(m_pos.x()));
-    layout().setPosition(YGEdgeTop, std::round(m_pos.y()));
+    applyPos();
     return true;
 }
 

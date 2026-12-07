@@ -365,7 +365,8 @@ void LaunchpadSurface::animateShow(SkScalar to, UInt32 ms) noexcept
 
 void LaunchpadSurface::applyShow() noexcept
 {
-    m_background.setBlurRadius(BlurRadius * m_show);
+    // Always fully blurred: it only fades
+    m_background.setBlurRadius(BlurRadius);
     m_background.setOpacity(m_show);
     m_dim.setOpacity(DimOpacity * m_show);
     // The apps: from larger than the screen (only how their picture is drawn, see ZoomScene)
@@ -524,6 +525,11 @@ void LaunchpadSurface::layoutPages(bool jump) noexcept
     Model &model { GetLaunchpad()->model };
     m_pagesLayer.layout().setWidth(m_m.width * std::max<size_t>(1, model.pages.size()));
 
+    while (m_pageScenes.size() < model.pages.size())
+        m_pageScenes.emplace_back();
+
+    syncPageScenes();
+
     // Views of items that are gone (the dragged one isn't in a page meanwhile)
     std::erase_if(m_views, [&](const auto &pair){
         size_t page, index;
@@ -545,6 +551,8 @@ void LaunchpadSurface::layoutPages(bool jump) noexcept
                 view = std::make_unique<ItemView>(item, &m_pagesLayer);
                 created = true;
             }
+            else if (view->parent() == &m_dragLayer)
+                continue; // Being dragged (kept in the model in some cases): placed when dropped
 
             // One doesn't fit while a place is kept for the dragged item: it waits in the next page
             size_t slot { i + (gap && i >= m_drag.gapIndex ? 1 : 0) };
@@ -558,7 +566,25 @@ void LaunchpadSurface::layoutPages(bool jump) noexcept
 
             view->setMetrics(m_m.cell, m_m.icon);
             view->setTarget(slotPos(slot) + SkPoint::Make(page * m_m.width, 0.f), jump || created);
+            view->targetPage = page < m_pageScenes.size() ? Int64(page) : -1;
+
+            // In its page's scene right away if it's there already (or appears there). Otherwise
+            // it travels over the pages, and enters the scene once there (see tick())
+            if (jump || created || view->pos() == view->target())
+                placeView(*view, view->targetPage);
+            else if (view->scenePage != view->targetPage)
+                placeView(*view, -1);
         }
+    }
+
+    // Pages that are gone (their views were placed elsewhere above, or are gone too)
+    while (m_pageScenes.size() > std::max<size_t>(1, model.pages.size()))
+    {
+        for (auto &[item, view] : m_views)
+            if (view->scenePage == Int64(m_pageScenes.size()) - 1)
+                placeView(*view, -1);
+
+        m_pageScenes.pop_back();
     }
 
     if (!jump)
@@ -666,6 +692,7 @@ void LaunchpadSurface::setPage(Int64 page, bool animated) noexcept
     {
         m_scroll = m_page * m_m.width;
         applyScroll();
+        trimPageScenes();
     }
 
     update();
@@ -675,6 +702,72 @@ void LaunchpadSurface::applyScroll() noexcept
 {
     m_pagesLayer.layout().setPosition(YGEdgeLeft, -std::round(m_scroll));
     update();
+}
+
+// In @p page's scene, or in none (-1: over the pages). Where it's shown doesn't change
+void LaunchpadSurface::placeView(ItemView &view, Int64 page) noexcept
+{
+    if (page >= Int64(m_pageScenes.size()))
+        page = -1;
+
+    AKNode *parent { page < 0 ? static_cast<AKNode*>(&m_pagesLayer) : m_pageScenes[page].get() };
+
+    if (view.parent() != parent)
+        view.setParent(parent);
+
+    view.setOrigin(SkPoint::Make(page < 0 ? 0.f : page * m_m.width, 0.f));
+    view.scenePage = page;
+}
+
+// A scene per page, side by side
+void LaunchpadSurface::syncPageScenes() noexcept
+{
+    for (size_t p = 0; p < m_pageScenes.size(); p++)
+    {
+        auto &scene { m_pageScenes[p] };
+
+        if (!scene)
+        {
+            scene = std::make_unique<AKSubScene>(&m_pagesLayer);
+            Passive(*scene);
+            scene->layout().setPositionType(YGPositionTypeAbsolute);
+            scene->layout().setPosition(YGEdgeTop, 0.f);
+            scene->layout().setHeightPercent(100.f);
+        }
+
+        scene->layout().setPosition(YGEdgeLeft, std::round(p * m_m.width));
+        scene->layout().setWidth(m_m.width);
+    }
+
+    for (auto &[item, view] : m_views)
+        if (view->scenePage >= 0)
+            view->setOrigin(SkPoint::Make(view->scenePage * m_m.width, 0.f));
+}
+
+// A page's picture is as large as the screen: those of the pages far from the current one are
+// let go (a scene keeps its own until destroyed: they're made again, drawn when shown)
+void LaunchpadSurface::trimPageScenes() noexcept
+{
+    bool trimmed { false };
+
+    for (Int64 p = 0; p < Int64(m_pageScenes.size()); p++)
+    {
+        if (std::abs(p - m_page) <= 1 || !m_pageScenes[p] || !m_pageScenes[p]->surface())
+            continue;
+
+        m_pageScenes[p].reset();
+        trimmed = true;
+    }
+
+    if (!trimmed)
+        return;
+
+    // Their views, without a parent meanwhile
+    syncPageScenes();
+
+    for (auto &[item, view] : m_views)
+        if (view->scenePage >= 0 && view->parent() != m_pageScenes[view->scenePage].get())
+            view->setParent(m_pageScenes[view->scenePage].get());
 }
 
 void LaunchpadSurface::startTick() noexcept
@@ -696,8 +789,15 @@ void LaunchpadSurface::tick() noexcept
     bool busy { false };
 
     for (auto &[item, view] : m_views)
-        if (!(m_drag.active && m_drag.view == view.get()))
-            busy |= view->step(k);
+    {
+        if (m_drag.active && m_drag.view == view.get())
+            continue;
+
+        if (view->step(k))
+            busy = true;
+        else if (view->scenePage != view->targetPage && view->parent() == &m_pagesLayer)
+            placeView(*view, view->targetPage); // Got to its page
+    }
 
     for (auto &view : m_folderViews)
         busy |= view->step(k);
@@ -712,6 +812,9 @@ void LaunchpadSurface::tick() noexcept
             m_scroll = std::abs(target - m_scroll) < 0.5f ? target : m_scroll + (target - m_scroll) * SkScalar(1.0 - std::exp(-dt / 0.09));
             applyScroll();
             busy = true;
+
+            if (m_scroll == target)
+                trimPageScenes();
         }
     }
 
@@ -1188,6 +1291,8 @@ void LaunchpadSurface::startDrag(ItemView &view) noexcept
     m_drag.active = true;
     m_pressedView = nullptr;
     m_drag.view->setParent(&m_dragLayer);
+    m_drag.view->setOrigin({});
+    m_drag.view->scenePage = m_drag.view->targetPage = -1;
     m_drag.view->setIconScale(DragScale);
     m_drag.view->setLabelShown(false);
     m_drag.view->setTarget(pos - m_drag.grab, true);
@@ -1582,7 +1687,7 @@ void LaunchpadSurface::drop() noexcept
         {
             ItemView &view { *it->second };
             const SkPoint pos { view.pos() + SkPoint::Make(m_scroll, 0.f) };
-            view.setParent(&m_pagesLayer);
+            placeView(view, -1);
             view.setIconScale(1.f);
             view.setLabelShown(true);
             view.setTarget(pos, true);

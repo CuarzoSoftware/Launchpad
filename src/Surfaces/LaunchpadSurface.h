@@ -29,7 +29,11 @@
  * Model::Rows each), the search field at the top, the page dots at the bottom, and the open
  * group's panel.
  *
- * - Showing fades everything in while the picture blurs, the apps coming from larger than the
+ * - Each page is a scene of its own (an AKSubScene): its apps are drawn once into its picture,
+ *   and changing page only moves the pictures. An item on its way to another page isn't in any
+ *   (it would be cut off at the page's edge) until it gets there. Only the current page and the
+ *   ones next to it keep their picture.
+ * - Showing fades everything in (the picture already blurred), the apps coming from larger than the
  *   screen to their size (see ZoomScene). Hiding is the inverse.
  * - Pages: two finger horizontal scrolling (they follow the fingers), the wheel, Ctrl + Left /
  *   Right, Page Up / Down, the arrows while the search field is empty, or the dots.
@@ -129,6 +133,9 @@ private:
     void animateShow(SkScalar to, UInt32 ms) noexcept;
     void setPage(Int64 page, bool animated = true) noexcept;
     void applyScroll() noexcept;
+    void placeView(ItemView &view, Int64 page) noexcept;
+    void syncPageScenes() noexcept;
+    void trimPageScenes() noexcept;
     void startTick() noexcept;
     void tick() noexcept;
     void searchChanged() noexcept;
@@ -165,6 +172,7 @@ private:
     AKCoreTextEditor m_title { "", &m_titleBox };
     AKContainer m_dragLayer { YGFlexDirectionRow, false, this };
 
+    std::vector<std::unique_ptr<AKSubScene>> m_pageScenes;          // A page's items at rest, in m_pagesLayer
     std::unordered_map<Item*, std::unique_ptr<ItemView>> m_views;   // The pages' items
     std::vector<std::unique_ptr<ItemView>> m_folderViews;           // The open group's apps
     std::vector<std::unique_ptr<ItemView>> m_resultViews;           // The apps found

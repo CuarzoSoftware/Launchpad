@@ -45,6 +45,13 @@ public:
     SkPoint target() const noexcept { return m_target; }
     SkPoint pos() const noexcept { return m_pos; }
 
+    /// Where its parent is, in the space of those positions (e.g. a page among the pages: the
+    /// positions stay the same whatever the parent, see LaunchpadSurface's page scenes).
+    void setOrigin(SkPoint origin) noexcept;
+
+    /// The page whose scene it's in (-1: none), and the one it goes to. The surface's.
+    Int64 scenePage { -1 }, targetPage { -1 };
+
     /// Moves towards the target. @p k: how much of the way (0 to 1). False once there.
     bool step(SkScalar k) noexcept;
 
@@ -69,6 +76,7 @@ private:
     void init() noexcept;
     void apply() noexcept;
     void layoutIcon() noexcept;
+    void applyPos() noexcept;
 
     AKRoundSolidColor m_tile { 0x38FFFFFF, CZBorderRadius::Make(20), this };
     AKImageFrame m_frame { this };
@@ -77,7 +85,7 @@ private:
     AKText m_label { "", &m_labelBox };
     SkSize m_cell { 120.f, 130.f };
     SkScalar m_icon { 80.f }, m_scale { 1.f };
-    SkPoint m_pos {}, m_target {};
+    SkPoint m_pos {}, m_target {}, m_origin {};
     bool m_tileShown { false };
 };
 
