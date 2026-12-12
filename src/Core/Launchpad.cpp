@@ -9,6 +9,9 @@
 #include <CZ/AssetBroker/ABCore.h>
 #include <CZ/AssetBroker/ABIconKey.h>
 #include <CZ/Core/CZBus.h>
+#include <CZ/Core/CZTime.h>
+#include <CZ/Core/CZTimer.h>
+#include <algorithm>
 #include <systemd/sd-bus.h>
 #include <cstring>
 
@@ -153,9 +156,14 @@ void Launchpad::show(const std::string &screen) noexcept
     if (!surface || surface->shown())
         return;
 
-    // Apps installed or removed meanwhile
-    if (apps.scan(*xdgkit) && model.sync(apps))
-        model.save();
+    // Apps installed or removed meanwhile (the icons of the removed ones are let go)
+    if (apps.scan(*xdgkit))
+    {
+        std::erase_if(m_icons, [this](const auto &icon){ return !apps.find(icon.first); });
+
+        if (model.sync(apps))
+            model.save();
+    }
 
     surface->show(screenNamed(screen));
 }
@@ -200,7 +208,7 @@ void Launchpad::launch(const std::string &appId) noexcept
 
 /* ------------------------------------------- Assets ------------------------------------------- */
 
-AKImageFrame::ImageProvider Launchpad::iconProvider(const std::string &appId) noexcept
+static ABIconKey IconKey(const Apps &apps, const std::string &appId) noexcept
 {
     ABIconKey key;
     key.size = 256;
@@ -212,16 +220,98 @@ AKImageFrame::ImageProvider Launchpad::iconProvider(const std::string &appId) no
     key.names.emplace_back(appId);
     key.names.emplace_back("application-default-icon");
     key.names.emplace_back("application-x-executable");
+    return key;
+}
 
-    // Cached by the ABCore (and shared with the other apps through the service)
-    return [key](Int32 pixels, Int32) -> std::shared_ptr<RImage> {
+AKImageFrame::ImageProvider Launchpad::iconProvider(const std::string &appId) noexcept
+{
+    return [appId](Int32 pixels, Int32) -> std::shared_ptr<RImage> {
         Launchpad *launchpad { GetLaunchpad() };
-
-        if (!launchpad || !launchpad->ab)
-            return {};
-
-        return launchpad->ab->icon(key, { std::max(1, pixels), std::max(1, pixels) });
+        return launchpad ? launchpad->requestIcon(appId, std::max(1, pixels)) : nullptr;
     };
+}
+
+std::shared_ptr<RImage> Launchpad::requestIcon(const std::string &appId, Int32 pixels) noexcept
+{
+    std::shared_ptr<RImage> other;
+
+    if (const auto it { m_icons.find(appId) }; it != m_icons.end())
+    {
+        for (const auto &[size, image] : it->second)
+            if (size == pixels)
+                return image;
+
+        // Meanwhile, the biggest one there is (scaled to fit)
+        Int32 best { 0 };
+
+        for (const auto &[size, image] : it->second)
+            if (image && size > best)
+            {
+                best = size;
+                other = image;
+            }
+    }
+
+    const std::pair<std::string, Int32> request { appId, pixels };
+
+    if (std::find(m_iconQueue.begin(), m_iconQueue.end(), request) == m_iconQueue.end())
+        m_iconQueue.emplace_back(request);
+
+    if (!m_iconsScheduled)
+    {
+        m_iconsScheduled = true;
+        CZTimer::OneShot(1, [](CZTimer*){
+            if (Launchpad *launchpad { GetLaunchpad() })
+                launchpad->loadIcons();
+        });
+    }
+
+    return other;
+}
+
+void Launchpad::loadIcons() noexcept
+{
+    // A few milliseconds at a time: frames go on being drawn in between
+    static constexpr UInt64 BudgetUs { 6000 };
+    static constexpr size_t SizesKept { 4 };
+    const UInt64 start { CZTime::Us() };
+    std::vector<std::string> loaded;
+    size_t done { 0 };
+
+    m_iconsScheduled = false;
+
+    while (done < m_iconQueue.size() && (done == 0 || CZTime::Us() - start < BudgetUs))
+    {
+        const auto &[appId, pixels] { m_iconQueue[done++] };
+        std::shared_ptr<RImage> image;
+
+        // Cached by the ABCore (and shared with the other apps through the service)
+        if (ab)
+            image = ab->icon(IconKey(apps, appId), { pixels, pixels });
+
+        auto &sizes { m_icons[appId] };
+        sizes.emplace_back(pixels, std::move(image));
+
+        if (sizes.size() > SizesKept)
+            sizes.erase(sizes.begin());
+
+        if (std::find(loaded.begin(), loaded.end(), appId) == loaded.end())
+            loaded.emplace_back(appId);
+    }
+
+    m_iconQueue.erase(m_iconQueue.begin(), m_iconQueue.begin() + Int64(done));
+
+    if (!m_iconQueue.empty())
+    {
+        m_iconsScheduled = true;
+        CZTimer::OneShot(1, [](CZTimer*){
+            if (Launchpad *launchpad { GetLaunchpad() })
+                launchpad->loadIcons();
+        });
+    }
+
+    for (const std::string &appId : loaded)
+        onIconLoaded.notify(appId);
 }
 
 static Int64 Stamp(const fs::path &path) noexcept

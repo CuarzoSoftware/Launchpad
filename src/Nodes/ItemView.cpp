@@ -42,7 +42,11 @@ void ItemView::init() noexcept
     Passive(m_label);
     layout().setPositionType(YGPositionTypeAbsolute);
 
-    for (AKNode *node : std::initializer_list<AKNode*>{ &m_tile, &m_frame, &m_labelBox })
+    Passive(m_spinner);
+    m_spinner.setSpokeColor(CZAdaptiveColor(0xD9FFFFFF));
+    GetLaunchpad()->onIconLoaded.subscribe(this, [this](const std::string &id){ iconLoaded(id); });
+
+    for (AKNode *node : std::initializer_list<AKNode*>{ &m_tile, &m_frame, &m_labelBox, &m_spinner })
         node->layout().setPositionType(YGPositionTypeAbsolute);
 
     m_labelBox.layout().setJustifyContent(YGJustifyCenter);
@@ -80,6 +84,7 @@ void ItemView::refresh() noexcept
         m_frame.setVisible(true);
         m_tile.setVisible(m_tileShown);
         m_minis.clear();
+        updateSpinner();
         return;
     }
 
@@ -104,6 +109,49 @@ void ItemView::refresh() noexcept
     }
 
     layoutIcon();
+    updateSpinner();
+}
+
+void ItemView::iconLoaded(const std::string &id) noexcept
+{
+    Launchpad *launchpad { GetLaunchpad() };
+
+    // Asked again: now there (or at another size meanwhile, see Launchpad::iconProvider())
+    if (!item || !item->folder)
+    {
+        if (id == appId)
+            m_frame.setImageProvider(launchpad->iconProvider(appId));
+    }
+    else
+    {
+        for (size_t i = 0; i < m_minis.size() && i < item->apps.size(); i++)
+            if (item->apps[i] == id)
+                m_minis[i]->setImageProvider(launchpad->iconProvider(id));
+    }
+
+    updateSpinner();
+}
+
+void ItemView::updateSpinner() noexcept
+{
+    Launchpad *launchpad { GetLaunchpad() };
+    bool loading { false };
+
+    if (!item || !item->folder)
+        loading = !launchpad->iconLoaded(appId);
+    else
+        for (size_t i = 0; !loading && i < m_minis.size() && i < item->apps.size(); i++)
+            loading = !launchpad->iconLoaded(item->apps[i]);
+
+    if (loading == m_spinner.visible())
+        return;
+
+    m_spinner.setVisible(loading);
+
+    if (loading)
+        m_spinner.start();
+    else
+        m_spinner.stop();
 }
 
 void ItemView::setMetrics(SkSize cell, SkScalar icon) noexcept
@@ -142,6 +190,7 @@ void ItemView::setViewOpacity(SkScalar opacity) noexcept
 {
     m_tile.setOpacity(opacity);
     m_frame.setOpacity(opacity);
+    m_spinner.setOpacity(opacity);
     m_label.setOpacity(opacity);
 
     for (auto &mini : m_minis)
@@ -225,6 +274,11 @@ void ItemView::layoutIcon() noexcept
     m_frame.layout().setPosition(YGEdgeTop, top);
     m_frame.layout().setWidth(size);
     m_frame.layout().setHeight(size);
+
+    const SkScalar spinner { std::round(std::clamp(size * 0.3f, 12.f, 32.f)) };
+    m_spinner.setSize(Int32(spinner));
+    m_spinner.layout().setPosition(YGEdgeLeft, left + std::round((size - spinner) * 0.5f));
+    m_spinner.layout().setPosition(YGEdgeTop, top + std::round((size - spinner) * 0.5f));
 
     if (m_minis.empty())
         return;

@@ -5,11 +5,14 @@
 #include <Core/Model.h>
 #include <Core/DeskBackground.h>
 #include <CZ/Core/CZObject.h>
+#include <CZ/Core/CZSignal.h>
 #include <CZ/AK/Nodes/AKImageFrame.h>
 #include <CZ/skia/core/SkSize.h>
 #include <memory>
 #include <optional>
 #include <string>
+#include <unordered_map>
+#include <vector>
 
 namespace CZ { class MApp; class MScreen; class XDGKit; class ABCore; class CZBus; class RImage; }
 struct sd_bus_slot;
@@ -50,8 +53,22 @@ public:
     /// Launches it (and hides).
     void launch(const std::string &appId) noexcept;
 
-    /// The app's icon at the size it's drawn at (see AKImageFrame::setImageProvider()).
+    /**
+     * @brief The app's icon at the size it's drawn at (see AKImageFrame::setImageProvider()).
+     *
+     * Icons load in the background: a size not loaded yet is queued (and the app's icon at
+     * another size is given meanwhile, if there's one, else nullptr). Loading takes a few
+     * milliseconds at a time between frames (ABCore is used from the main thread only), so the
+     * pages show right away and their icons appear as they load. onIconLoaded tells the views to
+     * ask again.
+     */
     AKImageFrame::ImageProvider iconProvider(const std::string &appId) noexcept;
+
+    /// Whether the app has an icon loaded, at any size (or none could be found for it).
+    bool iconLoaded(const std::string &appId) const noexcept { return m_icons.contains(appId); }
+
+    /// An app's icon loaded at a size: the views showing it set their provider again.
+    CZSignal<const std::string &> onIconLoaded;
 
     /// Desk's background, read again if its settings changed.
     /// A background lighter than this (0 to 1) counts as light (see backgroundIsLight()).
@@ -69,7 +86,15 @@ public:
     MScreen *screenNamed(const std::string &name) const noexcept;
 
 private:
+    std::shared_ptr<RImage> requestIcon(const std::string &appId, Int32 pixels) noexcept;
+    void loadIcons() noexcept;
     void initBus() noexcept;
+
+    // Per app, the sizes loaded (the latest last, a few kept: the grid's, a group's minis…).
+    // A failed load is kept too (nullptr), so it isn't tried again
+    std::unordered_map<std::string, std::vector<std::pair<Int32, std::shared_ptr<RImage>>>> m_icons;
+    std::vector<std::pair<std::string, Int32>> m_iconQueue; // In the order asked for
+    bool m_iconsScheduled { false };
     std::shared_ptr<CZBus> m_bus;
     sd_bus_slot *m_exposeMatch {}, *m_workspaceMatch {}, *m_object {};
     DeskBackground m_background;

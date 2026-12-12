@@ -200,7 +200,16 @@ private:
     // Pages
     Int64 m_page { 0 };
     SkScalar m_scroll { 0.f };          // The pages layer's offset
-    bool m_fingers { false };           // Following the fingers
+    bool m_fingers { false };           // Following the fingers (or the pointer, see m_mouseSwipe)
+
+    // Dragging the pages with the pointer from where there's no app: they follow it
+    bool m_mouseSwipe { false };
+    SkScalar m_mouseSwipeFrom { 0.f };  // m_scroll when it began
+    SkScalar m_mouseSwipeVel { 0.f };   // Pixels per ms, as m_scroll goes
+    SkScalar m_mouseSwipeLastX { 0.f };
+    Clock::time_point m_mouseSwipeLast {};
+    void moveMouseSwipe() noexcept;
+    void endMouseSwipe() noexcept;
     SkScalar m_fingersFrom { 0.f };
     CZTimer m_fingersEnd;
     Clock::time_point m_lastWheel {};

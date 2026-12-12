@@ -4,6 +4,7 @@
 #include <Core/Model.h>
 #include <CZ/AK/Nodes/AKContainer.h>
 #include <CZ/AK/Nodes/AKImageFrame.h>
+#include <CZ/AK/Nodes/AKActivityIndicator.h>
 #include <CZ/AK/Nodes/AKRoundSolidColor.h>
 #include <CZ/AK/Nodes/AKText.h>
 #include <CZ/skia/core/SkPoint.h>
@@ -17,6 +18,9 @@
  * A group's icon is a translucent rounded tile with its first apps' icons, small. An app's can
  * show that tile behind it too (setTileShown(): another app is being dragged over it, dropping
  * it there groups them).
+ *
+ * Icons load in the background (see Launchpad::iconProvider()): until there's one, a spinner
+ * turns where it goes.
  *
  * It takes no input: the surface knows where each one is (see iconRect()). Placed by the surface
  * too, moving towards its target (see setTarget() and step()).
@@ -76,11 +80,14 @@ private:
     void init() noexcept;
     void apply() noexcept;
     void layoutIcon() noexcept;
+    void updateSpinner() noexcept;
+    void iconLoaded(const std::string &appId) noexcept;
     void applyPos() noexcept;
 
     AKRoundSolidColor m_tile { 0x38FFFFFF, CZBorderRadius::Make(20), this };
     AKImageFrame m_frame { this };
     std::vector<std::unique_ptr<AKImageFrame>> m_minis; // A group's apps
+    AKActivityIndicator m_spinner { 16, this };          // While its icon (or a group's first ones) loads
     AKContainer m_labelBox { YGFlexDirectionRow, false, this };
     AKText m_label { "", &m_labelBox };
     SkSize m_cell { 120.f, 130.f };

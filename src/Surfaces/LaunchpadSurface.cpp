@@ -46,6 +46,7 @@ static constexpr Int64 ReflowMs { 130 };            // Held over a place before 
 static constexpr SkScalar SwipePx { 48.f };         // Scrolled this far with two fingers: the next page
 static constexpr Int64 WheelMs { 220 };             // A page per wheel step, not faster
 static constexpr UInt32 FingersEndMs { 140 };       // No more scrolling: the page settles
+static constexpr SkScalar FlickSpeed { 0.35f };     // Dragging the pages this fast (px per ms) when let go: the next page
 static constexpr size_t FolderRows { 3 };           // Of a group's panel, at most (it scrolls)
 static constexpr double MoveTime { 0.075 };         // Items reach their places (time constant, seconds)
 static constexpr double FolderTime { 0.06 };
@@ -338,6 +339,9 @@ void LaunchpadSurface::hide() noexcept
     m_shown = false;
     m_pressed = false;
     m_pressedView = nullptr;
+
+    if (m_mouseSwipe)
+        endMouseSwipe();
 
     if (m_titleEdited)
     {
@@ -1033,6 +1037,13 @@ void LaunchpadSurface::pointerButtonEvent(const CZPointerButtonEvent &e)
         m_pressed = false;
         m_pressedView = nullptr;
     }
+    else if (m_mouseSwipe)
+    {
+        // The pages were dragged: they settle (nothing is clicked, it doesn't hide)
+        m_pressed = false;
+        m_pressedView = nullptr;
+        endMouseSwipe();
+    }
     else if (m_pressed)
     {
         ItemView *pressed { m_pressedView };
@@ -1081,13 +1092,87 @@ void LaunchpadSurface::pointerMoveEvent(const CZPointerMoveEvent &e)
         return;
     }
 
-    if (!m_pressed || !m_pressedView || m_searching || !m_shown)
+    if (m_mouseSwipe)
+    {
+        moveMouseSwipe();
+        return;
+    }
+
+    if (!m_pressed || m_searching || !m_shown)
         return;
 
     const SkPoint moved { pointer() - m_pressPos };
 
-    if (std::abs(moved.x()) > DragThreshold || std::abs(moved.y()) > DragThreshold)
-        startDrag(*m_pressedView);
+    if (m_pressedView)
+    {
+        if (std::abs(moved.x()) > DragThreshold || std::abs(moved.y()) > DragThreshold)
+            startDrag(*m_pressedView);
+
+        return;
+    }
+
+    // From where there's no app (and no group open): dragging sideways moves the pages
+    if ((m_folder && m_folderTo > 0.f) || m_fingers || GetLaunchpad()->model.pages.size() < 2)
+        return;
+
+    if (std::abs(moved.x()) > DragThreshold && std::abs(moved.x()) >= std::abs(moved.y()))
+    {
+        m_mouseSwipe = true;
+        m_fingers = true; // The page doesn't settle meanwhile (see tick())
+        m_mouseSwipeFrom = m_scroll;
+        m_mouseSwipeVel = 0.f;
+        m_mouseSwipeLastX = pointer().x();
+        m_mouseSwipeLast = Clock::now();
+        moveMouseSwipe();
+    }
+}
+
+void LaunchpadSurface::moveMouseSwipe() noexcept
+{
+    const SkScalar x { pointer().x() };
+    const auto now { Clock::now() };
+    const SkScalar dtMs { SkScalar(std::chrono::duration<double, std::milli>(now - m_mouseSwipeLast).count()) };
+
+    // The speed, smoothed over the latest moves (a pause restarts it)
+    if (dtMs > 0.5f)
+    {
+        const SkScalar instant { (m_mouseSwipeLastX - x) / dtMs };
+        m_mouseSwipeVel = dtMs < 80.f ? m_mouseSwipeVel * 0.4f + instant * 0.6f : instant;
+        m_mouseSwipeLastX = x;
+        m_mouseSwipeLast = now;
+    }
+
+    // The pages follow the pointer; past the first and last ones they resist
+    const SkScalar min { 0.f }, max { SkScalar(Int64(GetLaunchpad()->model.pages.size()) - 1) * m_m.width };
+    SkScalar scroll { m_mouseSwipeFrom - (x - m_pressPos.x()) };
+
+    if (scroll < min)
+        scroll = min - std::min((min - scroll) * 0.35f, m_m.width * 0.25f);
+    else if (scroll > max)
+        scroll = max + std::min((scroll - max) * 0.35f, m_m.width * 0.25f);
+
+    m_scroll = scroll;
+    applyScroll();
+}
+
+void LaunchpadSurface::endMouseSwipe() noexcept
+{
+    m_mouseSwipe = false;
+    m_fingers = false;
+
+    // Let go after resting: no flick
+    if (MsSince(m_mouseSwipeLast) > 80)
+        m_mouseSwipeVel = 0.f;
+
+    // A flick goes on to the next page that way; else the page the pointer left showing the most of
+    const SkScalar pageWidth { std::max(1.f, m_m.width) };
+    const Int64 from { Int64(std::round(m_mouseSwipeFrom / pageWidth)) };
+    Int64 page { Int64(std::round(m_scroll / pageWidth)) };
+
+    if (std::abs(m_mouseSwipeVel) > FlickSpeed)
+        page = from + (m_mouseSwipeVel > 0.f ? 1 : -1);
+
+    setPage(page);
 }
 
 void LaunchpadSurface::pointerScrollEvent(const CZPointerScrollEvent &e)

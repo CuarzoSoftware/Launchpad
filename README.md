@@ -11,7 +11,8 @@
 The app launcher of Cuarzo OS (`cz-launchpad`), built on Marco and Kay, like macOS's Launchpad: every app, in pages, over the blurred desktop picture.
 
 - **Showing:** a layer surface covering the screen fades in over the blurred desktop picture. The picture (or color) is the one chosen in Desk, loaded and blurred by Launchpad itself: the compositor's blur isn't used.
-- **Pages:** 7 x 5 apps or groups each. Change page by scrolling horizontally with two fingers, the wheel, Ctrl + Left / Right, Page Up / Down, the arrows while the search field is empty, or the dots.
+- **Pages:** 7 x 5 apps or groups each. Change page by dragging them sideways (from where there's no app; a flick is enough), scrolling horizontally with two fingers, the wheel, Ctrl + Left / Right, Page Up / Down, the arrows while the search field is empty, or the dots.
+- **Icons** load in the background, a few at a time between frames: the pages show right away, with a spinner where an icon is still loading.
 - **Search:** typing shows the matching apps (by name, generic name and keywords). Enter opens the first one.
 - **Groups:** clicking one shows its apps in a panel. Its name, above the panel, can be edited.
 - **Arranging:** drag an app or a group to move it, the others make room. Hold an app over another one for a moment to group them, or over a group to add it. Hold it at the left or right edge of the screen to change page. Drag an app out of its group's panel to take it out. Drag an app to the dock (Shelf) to keep it there.
