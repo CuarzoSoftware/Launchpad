@@ -402,6 +402,29 @@ SkPoint LaunchpadSurface::pointer() const noexcept
     return (m_drag.active && m_drag.dnd ? m_dndPos : AKApp::Get()->pointer().pos()) - SkPoint::Make(world.x(), world.y());
 }
 
+// The grid: between the search field and the dots, not wider than it's comfortable
+static SkScalar GridTop(SkScalar height) noexcept
+{
+    return std::round(std::clamp(height * 0.065f, 28.f, 80.f)) + AKSearchField::Height + std::round(std::clamp(height * 0.04f, 16.f, 48.f));
+}
+
+static SkSize SlotSize(SkScalar width, SkScalar height) noexcept
+{
+    const SkScalar gridWidth { std::min(width * 0.86f, height * 1.6f) };
+    const SkScalar gridHeight { std::max(1.f, height - GridTop(height) - BottomRoom(height)) };
+    return SkSize::Make(std::floor(gridWidth / Model::Columns), std::floor(gridHeight / Model::Rows));
+}
+
+static SkScalar SlotIconSize(SkSize slot) noexcept
+{
+    return std::round(std::clamp(std::min(slot.width() * 0.48f, slot.height() - LabelRoom - 28.f), 32.f, 104.f));
+}
+
+SkScalar LaunchpadSurface::IconSize(SkISize size) noexcept
+{
+    return SlotIconSize(SlotSize(SkScalar(size.width()), SkScalar(size.height())));
+}
+
 void LaunchpadSurface::updateMetrics() noexcept
 {
     Metrics &m { m_m };
@@ -414,14 +437,9 @@ void LaunchpadSurface::updateMetrics() noexcept
         m.height = layout().calculatedHeight();
     }
 
-    // The grid: between the search field and the dots, not wider than it's comfortable
-    const SkScalar top { std::round(std::clamp(m.height * 0.065f, 28.f, 80.f)) + AKSearchField::Height + std::round(std::clamp(m.height * 0.04f, 16.f, 48.f)) };
-    const SkScalar bottom { BottomRoom(m.height) };
-    const SkScalar gridWidth { std::min(m.width * 0.86f, m.height * 1.6f) };
-    const SkScalar gridHeight { std::max(1.f, m.height - top - bottom) };
-    m.slot = SkSize::Make(std::floor(gridWidth / Model::Columns), std::floor(gridHeight / Model::Rows));
-    m.grid = SkPoint::Make(std::round((m.width - m.slot.width() * Model::Columns) * 0.5f), top);
-    m.icon = std::round(std::clamp(std::min(m.slot.width() * 0.48f, m.slot.height() - LabelRoom - 28.f), 32.f, 104.f));
+    m.slot = SlotSize(m.width, m.height);
+    m.grid = SkPoint::Make(std::round((m.width - m.slot.width() * Model::Columns) * 0.5f), GridTop(m.height));
+    m.icon = SlotIconSize(m.slot);
     m.cell = SkSize::Make(m.slot.width(), m.icon + LabelRoom);
 
     // The group's panel: in the middle, as many columns as fit

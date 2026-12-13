@@ -48,6 +48,58 @@ Launchpad::Launchpad() noexcept
     model.load(apps);
     surface = std::make_unique<LaunchpadSurface>();
     initBus();
+
+    // Its icons load right away, while hidden, so they're there when it shows
+    preloadIcons();
+    marco->onScreenPlugged.subscribe(this, [this](MScreen &screen){ watchScreen(screen); preloadIcons(); });
+
+    for (MScreen *screen : marco->screens())
+        watchScreen(*screen);
+}
+
+void Launchpad::watchScreen(MScreen &screen) noexcept
+{
+    screen.onPropsChanged.subscribe(this, [this](MScreen &, CZBitset<MScreen::Changes> changes){
+        if (changes.has(MScreen::Scale) || changes.has(MScreen::Modes) || changes.has(MScreen::LogicalSize) || changes.has(MScreen::Transform))
+            preloadIcons();
+    });
+}
+
+void Launchpad::preloadIcons() noexcept
+{
+    // The size the grid draws them at on each screen (sizes already loaded aren't loaded again)
+    std::vector<Int32> sizes;
+
+    for (MScreen *screen : marco->screens())
+    {
+        const SkISize size { screen->logicalSize() };
+
+        if (size.isEmpty())
+            continue;
+
+        const Int32 pixels { Int32(LaunchpadSurface::IconSize(size)) * std::max(1, screen->props().scale) };
+
+        if (std::find(sizes.begin(), sizes.end(), pixels) == sizes.end())
+            sizes.emplace_back(pixels);
+    }
+
+    // In the order they're seen: the first page's first
+    for (Int32 pixels : sizes)
+    {
+        for (const auto &page : model.pages)
+            for (const ItemRef &item : page)
+            {
+                if (!item->folder)
+                    requestIcon(item->appId, pixels);
+                else
+                    for (const std::string &appId : item->apps)
+                        requestIcon(appId, pixels);
+            }
+
+        // Those that aren't on a page (shown when searching)
+        for (const auto &[appId, app] : apps.all())
+            requestIcon(appId, pixels);
+    }
 }
 
 Launchpad::~Launchpad() noexcept

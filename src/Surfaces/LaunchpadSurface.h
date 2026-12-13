@@ -50,6 +50,9 @@
 class LaunchpadSurface final : public MLayerSurface
 {
 public:
+    /// The size (in points) of the grid's icons when it's @p size points (the whole screen it shows on).
+    static SkScalar IconSize(SkISize size) noexcept;
+
     static constexpr UInt32 ShowMs { 380 };
     static constexpr UInt32 HideMs { 260 };
 

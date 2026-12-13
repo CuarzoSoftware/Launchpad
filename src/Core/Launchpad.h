@@ -88,6 +88,8 @@ public:
 private:
     std::shared_ptr<RImage> requestIcon(const std::string &appId, Int32 pixels) noexcept;
     void loadIcons() noexcept;
+    void preloadIcons() noexcept;
+    void watchScreen(MScreen &screen) noexcept;
     void initBus() noexcept;
 
     // Per app, the sizes loaded (the latest last, a few kept: the grid's, a group's minis…).
