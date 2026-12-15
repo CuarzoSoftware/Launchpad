@@ -215,6 +215,7 @@ private:
     void endMouseSwipe() noexcept;
     SkScalar m_fingersFrom { 0.f };
     CZTimer m_fingersEnd;
+    CZTimer m_dragHold;                 // While an item is held still: the waits of updateDrag()
     Clock::time_point m_lastWheel {};
 
     // Moving things towards their places

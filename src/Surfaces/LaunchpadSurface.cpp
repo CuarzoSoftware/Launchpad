@@ -259,6 +259,9 @@ LaunchpadSurface::LaunchpadSurface() noexcept
 
     m_tick.setDuration(3600000);
     m_tick.onUpdate.subscribe(this, [this](CZAnimation*){ tick(); });
+
+    // Held still, nothing else tells it to look again (edges, grouping, making room)
+    m_dragHold.setCallback([this](CZTimer*){ updateDrag(); });
     m_fingersEnd.setCallback([this](CZTimer*){
         if (!m_fingers)
             return;
@@ -856,12 +859,8 @@ void LaunchpadSurface::tick() noexcept
         busy = true;
     }
 
-    if (m_drag.active)
-    {
-        updateDrag();
-        busy = true;
-    }
-
+    // Not the dragged item: it follows the pointer (and m_dragHold its waits) without a
+    // frame each time, also while it's over another surface (e.g. the dock)
     update();
 
     if (!busy)
@@ -1571,16 +1570,24 @@ void LaunchpadSurface::leaveFolderDrag() noexcept
 void LaunchpadSurface::updateDrag() noexcept
 {
     if (!m_drag.active || (m_drag.dnd && !m_dndInside))
+    {
+        m_dragHold.stop();
         return;
+    }
+
+    // Looked at again while it stays (a few times per edge or group wait, not every frame)
+    m_dragHold.start(40);
 
     Model &model { GetLaunchpad()->model };
     const SkPoint pos { pointer() };
+    const SkPoint before { m_drag.view->pos() };
     m_drag.view->setTarget(pos - m_drag.grab, true);
 
     if (m_drag.dnd && m_drag.dndShown)
         m_drag.view->setViewOpacity(0.f); // Also the view made when leaving a group
 
-    update();
+    if (m_drag.view->pos() != before)
+        update();
 
     if (m_drag.inFolder)
     {
@@ -1722,6 +1729,7 @@ void LaunchpadSurface::drop() noexcept
     Model &model { launchpad->model };
     Drag drag { std::move(m_drag) };
     m_drag = {};
+    m_dragHold.stop();
 
     // Still being dragged (e.g. hidden meanwhile): the session ends
     if (drag.dnd)
