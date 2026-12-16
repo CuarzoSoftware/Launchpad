@@ -22,7 +22,7 @@ The first time, the usual apps found installed go on the first page, and the res
 
 ## Running
 
-Crystals starts it hidden with the rest of the desktop (`cz-launchpad --background`). It's shown and hidden with:
+Crystals starts it hidden with the rest of the desktop (`cz-launchpad.service`, or `cz-launchpad --background`). It's shown and hidden with:
 
 - **F4** (alone: with a modifier the key is the apps', e.g. Alt+F4).
 - **A four finger pinch** on the trackpad (spreading the fingers hides it). It can be turned off in System Settings (Trackpad).
