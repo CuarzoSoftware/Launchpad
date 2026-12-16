@@ -471,10 +471,9 @@ void LaunchpadSurface::applyBackground() noexcept
 
     m_backgroundSize = size;
     Launchpad *launchpad { GetLaunchpad() };
-    const DeskBackground &bg { launchpad->deskBackground() };
+    const AKDesktopBackground &bg { launchpad->deskBackground() };
     m_background.setBackgroundColor(bg.color);
-    m_background.setSizeMode(bg.fit == Images::Fit::Contain ? AKBlurImage::SizeMode::Contain :
-                             bg.fit == Images::Fit::Fill ? AKBlurImage::SizeMode::Fill : AKBlurImage::SizeMode::Cover);
+    m_background.setSizeMode(bg.fit);
     m_background.setImage(launchpad->backgroundImage(size));
 }
 

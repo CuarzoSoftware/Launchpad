@@ -373,26 +373,14 @@ static Int64 Stamp(const fs::path &path) noexcept
     return ec ? 0 : Int64(time.time_since_epoch().count());
 }
 
-static fs::path DeskSettingsPath() noexcept
+const AKDesktopBackground &Launchpad::deskBackground() noexcept
 {
-    fs::path dir;
-
-    if (const char *config { getenv("XDG_CONFIG_HOME") }; config && config[0] == '/')
-        dir = config;
-    else if (const char *home { getenv("HOME") })
-        dir = fs::path(home) / ".config";
-
-    return dir / "cz-desk" / "desk.conf";
-}
-
-const DeskBackground &Launchpad::deskBackground() noexcept
-{
-    const Int64 stamp { Stamp(DeskSettingsPath()) };
+    const Int64 stamp { Stamp(AKDesktopBackground::SettingsPath()) };
 
     if (stamp != m_backgroundStamp)
     {
         m_backgroundStamp = stamp;
-        m_background = DeskBackground::Load();
+        m_background = AKDesktopBackground::Load();
     }
 
     return m_background;
@@ -400,7 +388,7 @@ const DeskBackground &Launchpad::deskBackground() noexcept
 
 std::shared_ptr<RImage> Launchpad::backgroundImage(SkISize pixels) noexcept
 {
-    const DeskBackground &bg { deskBackground() };
+    const AKDesktopBackground &bg { deskBackground() };
 
     if (bg.picture.empty())
     {
@@ -415,10 +403,10 @@ std::shared_ptr<RImage> Launchpad::backgroundImage(SkISize pixels) noexcept
 
     if (!m_backgroundImage || m_backgroundSize != pixels || m_backgroundPicture != key)
     {
-        // Its lightness isn't measured for now (nothing uses it, see backgroundIsLight()): pass
-        // &m_backgroundLightness as the last argument to measure it again
+        // Its lightness isn't measured for now (nothing uses it, see backgroundIsLight()): give
+        // image() a bitmap and pass it to Images::UpperLightness() to measure it again
         m_backgroundLightness.reset();
-        m_backgroundImage = Images::Load(bg.picture, pixels, bg.fit);
+        m_backgroundImage = bg.image(pixels);
         m_backgroundSize = pixels;
         m_backgroundPicture = key;
     }

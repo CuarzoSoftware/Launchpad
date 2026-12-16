@@ -3,7 +3,7 @@
 
 #include <Core/Apps.h>
 #include <Core/Model.h>
-#include <Core/DeskBackground.h>
+#include <CZ/AK/AKDesktopBackground.h>
 #include <CZ/Core/CZObject.h>
 #include <CZ/Core/CZSignal.h>
 #include <CZ/AK/Nodes/AKImageFrame.h>
@@ -70,17 +70,17 @@ public:
     /// An app's icon loaded at a size: the views showing it set their provider again.
     CZSignal<const std::string &> onIconLoaded;
 
-    /// Desk's background, read again if its settings changed.
     /// A background lighter than this (0 to 1) counts as light (see backgroundIsLight()).
     static constexpr float LightBackground { 0.62f };
 
-    const DeskBackground &deskBackground() noexcept;
+    /// Desk's background, read again if its settings changed.
+    const AKDesktopBackground &deskBackground() noexcept;
 
     /// Desk's picture for @p pixels (nullptr: none, just the color). Kept until the picture or the size changes.
     std::shared_ptr<RImage> backgroundImage(SkISize pixels) noexcept;
 
     /// Whether what's behind the top of Launchpad is light (the picture's upper part, see
-    /// Images::Load(), or the color without one). After backgroundImage().
+    /// Images::UpperLightness(), or the color without one). After backgroundImage().
     bool backgroundIsLight() noexcept;
 
     MScreen *screenNamed(const std::string &name) const noexcept;
@@ -99,7 +99,7 @@ private:
     bool m_iconsScheduled { false };
     std::shared_ptr<CZBus> m_bus;
     sd_bus_slot *m_exposeMatch {}, *m_workspaceMatch {}, *m_object {};
-    DeskBackground m_background;
+    AKDesktopBackground m_background;
     Int64 m_backgroundStamp { -1 };
     std::shared_ptr<RImage> m_backgroundImage;
     std::optional<float> m_backgroundLightness;
