@@ -236,14 +236,19 @@ void Launchpad::toggle(const std::string &screen) noexcept
 
 void Launchpad::launch(const std::string &appId) noexcept
 {
-    hide();
     const auto entry { xdgkit ? xdgkit->desktopEntry(appId) : nullptr };
 
-    if (!entry || !entry->launch())
+    if (!entry || entry->exec.empty())
     {
-        Log(CZWarning, CZLN, "Can't launch {}", appId);
+        hide();
+        Log(CZWarning, CZLN, "Can't launch {}: no desktop entry with an Exec key", appId);
         return;
     }
+
+    // It may be already running: the token lets it come forward. Asked for before hiding (the
+    // compositor checks we have the focus)
+    MApp::Get()->requestActivationToken([entry](const std::string &token){ entry->launch(entry->exec, {}, nullptr, token); }, appId);
+    hide();
 
     // The user launched it: Crystals shows its first window, wherever it opens
     if (m_bus)

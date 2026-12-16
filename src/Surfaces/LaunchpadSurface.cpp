@@ -8,7 +8,6 @@
 #include <CZ/AK/AKApp.h>
 #include <CZ/AK/AKTheme.h>
 #include <CZ/AK/Effects/AKBackgroundEffect.h>
-#include <CZ/Core/CZCore.h>
 #include <CZ/Core/CZEase.h>
 #include <CZ/Core/CZKeymap.h>
 #include <CZ/Core/Events/CZPointerButtonEvent.h>
@@ -70,12 +69,6 @@ static void Fill(AKNode &node) noexcept
 static Int64 MsSince(std::chrono::steady_clock::time_point since) noexcept
 {
     return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - since).count();
-}
-
-static bool CtrlHeld() noexcept
-{
-    const auto keymap { CZCore::Get()->keymap() };
-    return keymap && (keymap->pressedKeys().contains(KEY_LEFTCTRL) || keymap->pressedKeys().contains(KEY_RIGHTCTRL));
 }
 
 LaunchpadSurface::LaunchpadSurface() noexcept
@@ -1226,7 +1219,7 @@ bool LaunchpadSurface::handleKey(const CZKeyboardKeyEvent &e, bool fromTitle) no
     m_lastKeyCode = e.code;
 
     const bool empty { m_search.text().empty() };
-    const bool ctrl { CtrlHeld() };
+    const bool ctrl { CZKeymap::CtrlHeld() };
 
     switch (e.code)
     {
