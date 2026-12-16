@@ -182,9 +182,6 @@ private:
 
     Metrics m_m;
     SkISize m_backgroundSize {};
-    void pinSearchScheme(AKNode &node) noexcept;
-    void applySearchScheme(AKNode &node) noexcept;
-    CZColorScheme m_searchScheme { CZColorScheme::Dark }; // The search field's, from the picture behind it
 
     // Showing
     CZLinearAnimation m_showAnim;

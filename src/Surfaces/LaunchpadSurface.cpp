@@ -58,12 +58,6 @@ static SkScalar BottomRoom(SkScalar height) noexcept
     return std::round(std::clamp(height * 0.125f, 104.f, 160.f));
 }
 
-static void Passive(AKNode &node) noexcept
-{
-    const SkRegion empty;
-    node.setInputRegion(&empty);
-}
-
 static void Fill(AKNode &node) noexcept
 {
     node.layout().setPositionType(YGPositionTypeAbsolute);
@@ -71,19 +65,6 @@ static void Fill(AKNode &node) noexcept
     node.layout().setPosition(YGEdgeTop, 0.f);
     node.layout().setWidthPercent(100.f);
     node.layout().setHeightPercent(100.f);
-}
-
-// AKRenderable opacity is per node: applied to every node of the tree
-static void SetTreeOpacity(AKNode &node, SkScalar opacity) noexcept
-{
-    if (auto *renderable { dynamic_cast<AKRenderable*>(&node) })
-        renderable->setOpacity(opacity);
-
-    for (AKBackgroundEffect *effect : node.backgroundEffects())
-        effect->setOpacity(opacity);
-
-    for (AKNode *child : node.children(true))
-        SetTreeOpacity(*child, opacity);
 }
 
 static Int64 MsSince(std::chrono::steady_clock::time_point since) noexcept
@@ -111,16 +92,16 @@ LaunchpadSurface::LaunchpadSurface() noexcept
     requestAvailableHeight();
 
     // Light text over the dimmed picture, whatever the system's appearance
-    setColorScheme(CZColorScheme::Dark);
+    pinColorScheme(CZColorScheme::Dark);
 
     for (AKNode *node : std::initializer_list<AKNode*>{ &m_background, &m_dim, &m_pagesScene, &m_resultsLayer, &m_dragLayer })
     {
-        Passive(*node);
+        node->setPassive();
         Fill(*node);
     }
 
     // The pages side by side, moved with the scroll (see applyScroll())
-    Passive(m_pagesLayer);
+    m_pagesLayer.setPassive();
     m_pagesLayer.layout().setPositionType(YGPositionTypeAbsolute);
     m_pagesLayer.layout().setPosition(YGEdgeTop, 0.f);
     m_pagesLayer.layout().setHeightPercent(100.f);
@@ -131,11 +112,10 @@ LaunchpadSurface::LaunchpadSurface() noexcept
     // Its own color scheme, as the picture behind it asks (see applyBackground()), never the
     // system's nor the surface's: kept if something else changes it
     m_search.setFillColor({ 0x80FFFFFF, 0x2EFFFFFF });
-    pinSearchScheme(m_search);
     m_search.onTextChanged.subscribe(this, [this](const std::string &){ searchChanged(); });
     m_search.editor.installEventFilter(this);
 
-    Passive(m_dotsBox);
+    m_dotsBox.setPassive();
     m_dotsBox.layout().setPositionType(YGPositionTypeAbsolute);
     m_dotsBox.layout().setPosition(YGEdgeLeft, 0.f);
     m_dotsBox.layout().setWidthPercent(100.f);
@@ -144,16 +124,16 @@ LaunchpadSurface::LaunchpadSurface() noexcept
     m_dotsBox.layout().setGap(YGGutterColumn, DotGap);
 
     // The group's panel (see layoutChrome() and applyFolder())
-    Passive(m_folderScene);
-    Passive(m_folderPanel);
-    Passive(m_folderContent);
+    m_folderScene.setPassive();
+    m_folderPanel.setPassive();
+    m_folderContent.setPassive();
     m_folderScene.layout().setPositionType(YGPositionTypeAbsolute);
     Fill(m_folderPanel);
     m_folderContent.layout().setPositionType(YGPositionTypeAbsolute);
     m_folderScene.setVisible(false);
 
     // Its name, above
-    Passive(m_titleBox);
+    m_titleBox.setPassive();
     m_titleBox.layout().setPositionType(YGPositionTypeAbsolute);
     m_titleBox.layout().setPosition(YGEdgeLeft, 0.f);
     m_titleBox.layout().setWidthPercent(100.f);
@@ -380,8 +360,8 @@ void LaunchpadSurface::applyShow() noexcept
     const SkScalar zoom { 1.f + (ShowZoom - 1.f) * (1.f - m_show) };
     m_pagesScene.setZoom(zoom);
     m_folderScene.setZoom(zoom);
-    SetTreeOpacity(m_search, m_show);
-    SetTreeOpacity(m_dotsBox, m_show);
+    m_search.setTreeOpacity(m_show);
+    m_dotsBox.setTreeOpacity(m_show);
     applyFolder();
     updateDots();
     update();
@@ -496,37 +476,6 @@ void LaunchpadSurface::applyBackground() noexcept
     m_background.setSizeMode(bg.fit == Images::Fit::Contain ? AKBlurImage::SizeMode::Contain :
                              bg.fit == Images::Fit::Fill ? AKBlurImage::SizeMode::Fill : AKBlurImage::SizeMode::Cover);
     m_background.setImage(launchpad->backgroundImage(size));
-
-    // The search field: always dark (light text and icons). To follow the picture behind it
-    // instead, see Launchpad::backgroundIsLight(): Light on a light picture.
-    m_searchScheme = CZColorScheme::Dark;
-    applySearchScheme(m_search);
-}
-
-// The field and everything in it: the system's scheme reaches every node of the scene one by one
-// (see MApp::setColorScheme()), and the text, the placeholder and the icons resolve their colors
-// with their own, so pinning the field alone leaves them with the system's
-void LaunchpadSurface::pinSearchScheme(AKNode &node) noexcept
-{
-    node.onColorSchemeChanged.subscribe(this, [this, &node](CZColorScheme scheme){
-        if (scheme != m_searchScheme)
-            CZCore::Get()->sendEvent(CZColorSchemeEvent(m_searchScheme), node);
-    });
-
-    for (AKNode *child : node.children(true))
-        pinSearchScheme(*child);
-
-    if (&node == &m_search)
-        applySearchScheme(node);
-}
-
-// As an event, the way nodes refresh the colors they resolved with the previous one
-void LaunchpadSurface::applySearchScheme(AKNode &node) noexcept
-{
-    CZCore::Get()->sendEvent(CZColorSchemeEvent(m_searchScheme), node);
-
-    for (AKNode *child : node.children(true))
-        applySearchScheme(*child);
 }
 
 void LaunchpadSurface::layoutChrome() noexcept
@@ -663,7 +612,7 @@ void LaunchpadSurface::rebuildDots() noexcept
                 continue;
 
             dot = std::make_unique<AKRoundSolidColor>(SK_ColorWHITE, CZBorderRadius::Make(Int32(DotSize / 2)), &m_dotsBox);
-            Passive(*dot);
+            dot->setPassive();
             dot->layout().setWidth(DotSize);
             dot->layout().setHeight(DotSize);
         }
@@ -680,7 +629,7 @@ void LaunchpadSurface::updateDots() noexcept
     for (size_t i = 0; i < m_dots.size(); i++)
     {
         m_dots[i]->setVisible(visible);
-        m_dots[i]->setOpacity(m_show * (Int64(i) == m_page ? 1.f : 0.35f));
+        m_dots[i]->setOpacity(Int64(i) == m_page ? 1.f : 0.35f); // And m_dotsBox's
     }
 }
 
@@ -754,7 +703,7 @@ void LaunchpadSurface::syncPageScenes() noexcept
         if (!scene)
         {
             scene = std::make_unique<AKSubScene>(&m_pagesLayer);
-            Passive(*scene);
+            scene->setPassive();
             scene->layout().setPositionType(YGPositionTypeAbsolute);
             scene->layout().setPosition(YGEdgeTop, 0.f);
             scene->layout().setHeightPercent(100.f);
@@ -1000,7 +949,7 @@ void LaunchpadSurface::activate(ItemView &view) noexcept
         const SkIRect origin { worldRect() };
         m_zoomFrom = SkRect::Make(view.iconWorldRect().makeOffset(-origin.x(), -origin.y()));
         m_zoom = std::make_unique<AKImageFrame>(this);
-        Passive(*m_zoom);
+        m_zoom->setPassive();
         m_zoom->layout().setPositionType(YGPositionTypeAbsolute);
         m_zoom->setSizeMode(AKImageFrame::SizeMode::Contain);
         m_zoom->setImageProvider(GetLaunchpad()->iconProvider(view.appId));

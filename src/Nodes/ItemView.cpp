@@ -12,12 +12,6 @@ static constexpr size_t MiniCount { MiniColumns * MiniColumns };
 static constexpr SkScalar LabelGap { 8.f };
 static constexpr SkScalar LabelSize { 13.f };
 
-static void Passive(AKNode &node) noexcept
-{
-    const SkRegion empty;
-    node.setInputRegion(&empty);
-}
-
 ItemView::ItemView(ItemRef item, AKNode *parent) noexcept : AKContainer(YGFlexDirectionColumn, false, parent),
     item(std::move(item))
 {
@@ -35,14 +29,14 @@ ItemView::ItemView(const std::string &appId, AKNode *parent) noexcept : AKContai
 
 void ItemView::init() noexcept
 {
-    Passive(*this);
-    Passive(m_tile);
-    Passive(m_frame);
-    Passive(m_labelBox);
-    Passive(m_label);
+    this->setPassive();
+    m_tile.setPassive();
+    m_frame.setPassive();
+    m_labelBox.setPassive();
+    m_label.setPassive();
     layout().setPositionType(YGPositionTypeAbsolute);
 
-    Passive(m_spinner);
+    m_spinner.setPassive();
     m_spinner.setSpokeColor(CZAdaptiveColor(0xD9FFFFFF));
     GetLaunchpad()->onIconLoaded.subscribe(this, [this](const std::string &id){ iconLoaded(id); });
 
@@ -100,7 +94,7 @@ void ItemView::refresh() noexcept
         if (!m_minis[i])
         {
             m_minis[i] = std::make_unique<AKImageFrame>(this);
-            Passive(*m_minis[i]);
+            m_minis[i]->setPassive();
             m_minis[i]->layout().setPositionType(YGPositionTypeAbsolute);
             m_minis[i]->setSizeMode(AKImageFrame::SizeMode::Contain);
         }
