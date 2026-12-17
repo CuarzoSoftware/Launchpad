@@ -81,6 +81,9 @@ LaunchpadSurface::LaunchpadSurface() noexcept
     setKeyboardInteractivity(KeyboardInteractivity::Exclusive); // Typing searches
     setAnchor(CZEdgeTop | CZEdgeRight | CZEdgeBottom | CZEdgeLeft);
     setExclusiveZone(-1); // The whole screen, like the picture behind
+
+    // Shown on the screen the compositor chose: its scale is known once it's on it
+    onEnteredScreen.subscribe(this, [this](MScreen &){ applyBackground(); });
     requestAvailableWidth();
     requestAvailableHeight();
 
@@ -455,9 +458,19 @@ SkScalar LaunchpadSurface::maxFolderScroll() const noexcept
 
 void LaunchpadSurface::applyBackground() noexcept
 {
-    // Half the screen's pixels are plenty: it's only seen blurred
-    const Int32 scale { std::max(1, screen() ? screen()->props().scale : this->scale()) };
-    const SkISize size { std::max(1, Int32(m_m.width) * scale / 2), std::max(1, Int32(m_m.height) * scale / 2) };
+    // Only while shown, on a known screen: the one asked for, or the one the compositor chose (see
+    // onEnteredScreen). Decoded for another scale, the picture would be another copy, not the
+    // desktop's
+    MScreen *on { screen() ? screen() : screens().empty() ? nullptr : *screens().begin() };
+
+    if (!m_shown || !on)
+        return;
+
+    // The screen's pixels, though it's only seen blurred: the same picture, fitted the same way
+    // (Desk's settings), that the desktop and the lock screen show (shared through the
+    // AssetBroker, see AKDesktopBackground::image())
+    const Int32 scale { std::max(1, on->props().scale) };
+    const SkISize size { std::max(1, Int32(m_m.width) * scale), std::max(1, Int32(m_m.height) * scale) };
 
     if (m_m.width <= 0.f || m_m.height <= 0.f || size == m_backgroundSize)
         return;
