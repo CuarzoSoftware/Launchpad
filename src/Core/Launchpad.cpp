@@ -382,7 +382,8 @@ const AKDesktopBackground &Launchpad::deskBackground() noexcept
 {
     const Int64 stamp { Stamp(AKDesktopBackground::SettingsPath()) };
 
-    if (stamp != m_backgroundStamp)
+    // Edited, or its night picture's turn came (or went, see AKDesktopBackground::stale())
+    if (stamp != m_backgroundStamp || m_background.stale())
     {
         m_backgroundStamp = stamp;
         m_background = AKDesktopBackground::Load();
