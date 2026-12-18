@@ -45,6 +45,7 @@
  * - An app is dragged as a real drag & drop (its desktop file, `text/uri-list`): it can be dropped
  *   on other clients, e.g. Shelf's dock pins it. Here it's still moved as described above (the
  *   surface follows the drag instead of the pointer). Dropped elsewhere, it stays where it was.
+ *   Search results are dragged the same way, only to other clients (they aren't moved here).
  * - Escape closes the group, then clears the search, then hides. Clicking outside the apps hides too.
  */
 class LaunchpadSurface final : public MLayerSurface
@@ -99,6 +100,7 @@ private:
         bool active { false };
         bool dnd { false };                 // A drag & drop session carries it (see startDND())
         bool dndShown { false };            // Its icon is on screen: the view is hidden
+        bool result { false };              // A search result: only dragged out, to other clients (see startResultDrag())
         bool hasHome { false };             // It was a page's item: where (it goes back if dropped elsewhere)
         size_t homePage { 0 }, homeIndex { 0 };
         bool inFolder { false };            // Over its group's panel: placed among its apps
@@ -152,6 +154,7 @@ private:
 
     // Drag
     void startDrag(ItemView &view) noexcept;
+    void startResultDrag(ItemView &view) noexcept;
     void startDND(const SkIRect &iconRect) noexcept;
     void dndMoved(MDNDOffer &offer, const SkPoint &pos) noexcept;
     void dndEnded(bool taken) noexcept;

@@ -41,7 +41,9 @@ static constexpr SkScalar ShowZoom { 1.22f };       // The apps while hidden: th
 static constexpr UInt32 ZoomMs { 260 };             // An opened app's icon growing in place, fading out
 static constexpr SkScalar ZoomScale { 2.6f };
 static constexpr double MaxShowStepMs { 34.0 };     // Of the fade, per frame (see m_showAnim)
-static constexpr Int64 ReflowMs { 130 };            // Held over a place before the others make room
+static constexpr Int64 ReflowMs { 280 };            // Held between items before the others make room
+static constexpr SkScalar OverZone { 0.42f };       // Of an icon's size, from its center: dropping there groups
+static constexpr SkScalar KeepOverZone { 0.62f };   // Once over it: until this far (it doesn't flicker at the border)
 static constexpr SkScalar SwipePx { 48.f };         // Scrolled this far with two fingers: the next page
 static constexpr Int64 WheelMs { 220 };             // A page per wheel step, not faster
 static constexpr UInt32 FingersEndMs { 140 };       // No more scrolling: the page settles
@@ -213,7 +215,7 @@ LaunchpadSurface::LaunchpadSurface() noexcept
             setOver(nullptr);
     });
     onDNDDrop.subscribe(this, [this](MDNDOffer &offer, const SkPoint &pos){
-        if (!m_drag.active || !m_drag.dnd || !offer.hasMimeType(AppMimeType))
+        if (!m_drag.active || !m_drag.dnd || m_drag.result || !offer.hasMimeType(AppMimeType))
             return;
 
         // Complete the session (there's no data to read), then it's placed as usual
@@ -825,6 +827,10 @@ void LaunchpadSurface::tick() noexcept
 
 void LaunchpadSurface::searchChanged() noexcept
 {
+    // A result being dragged out is about to go
+    if (m_drag.active && m_drag.result)
+        drop();
+
     const std::string query { Apps::Lower(m_search.text()) };
     m_searching = query.find_first_not_of(' ') != std::string::npos;
     m_resultViews.clear();
@@ -1069,10 +1075,19 @@ void LaunchpadSurface::pointerMoveEvent(const CZPointerMoveEvent &e)
         return;
     }
 
-    if (!m_pressed || m_searching || !m_shown)
+    if (!m_pressed || !m_shown)
         return;
 
     const SkPoint moved { pointer() - m_pressPos };
+
+    // A search result: dragged out only (e.g. to the dock)
+    if (m_searching)
+    {
+        if (m_pressedView && (std::abs(moved.x()) > DragThreshold || std::abs(moved.y()) > DragThreshold))
+            startResultDrag(*m_pressedView);
+
+        return;
+    }
 
     if (m_pressedView)
     {
@@ -1358,6 +1373,22 @@ void LaunchpadSurface::startDrag(ItemView &view) noexcept
         startDND(iconRect);
 }
 
+void LaunchpadSurface::startResultDrag(ItemView &view) noexcept
+{
+    m_drag = {};
+    m_drag.active = true;
+    m_drag.result = true;
+    m_drag.item = std::make_shared<Item>();
+    m_drag.item->appId = view.appId;
+    m_drag.view = &view;
+    m_pressedView = nullptr;
+    startDND(view.iconWorldRect());
+
+    // Nothing to do without a session (e.g. no desktop file): it stays a press
+    if (!m_drag.dnd)
+        m_drag = {};
+}
+
 void LaunchpadSurface::startDND(const SkIRect &iconRect) noexcept
 {
     Launchpad *launchpad { GetLaunchpad() };
@@ -1425,8 +1456,8 @@ void LaunchpadSurface::startDND(const SkIRect &iconRect) noexcept
 
 void LaunchpadSurface::dndMoved(MDNDOffer &offer, const SkPoint &pos) noexcept
 {
-    // Only its own drags
-    if (!m_drag.active || !m_drag.dnd || !offer.hasMimeType(AppMimeType))
+    // Only its own drags (not search results: they go nowhere here)
+    if (!m_drag.active || !m_drag.dnd || m_drag.result || !offer.hasMimeType(AppMimeType))
     {
         offer.accept("");
         return;
@@ -1444,6 +1475,13 @@ void LaunchpadSurface::dndEnded(bool taken) noexcept
     // Dropped here: placed already (see onDNDDrop)
     if (!m_drag.active || !m_drag.dnd)
         return;
+
+    // A search result: shown again where it is
+    if (m_drag.result)
+    {
+        drop();
+        return;
+    }
 
     // Dropped elsewhere (e.g. pinned to the dock), or nowhere: it stays where it was
     m_drag.dnd = false;
@@ -1523,7 +1561,7 @@ void LaunchpadSurface::leaveFolderDrag() noexcept
 
 void LaunchpadSurface::updateDrag() noexcept
 {
-    if (!m_drag.active || (m_drag.dnd && !m_dndInside))
+    if (!m_drag.active || m_drag.result || (m_drag.dnd && !m_dndInside))
     {
         m_dragHold.stop();
         return;
@@ -1602,9 +1640,12 @@ void LaunchpadSurface::updateDrag() noexcept
         return;
     }
 
-    // The place under the pointer
+    // The place under the dragged icon's center (where it would go), not the pointer's: it can
+    // be grabbed anywhere
     auto &page { model.pages[size_t(m_page)] };
-    const SkPoint local { pos - m_m.grid };
+    const SkRect dragged { m_drag.view->iconRect() };
+    const SkPoint probe { dragged.centerX(), dragged.centerY() };
+    const SkPoint local { probe - m_m.grid };
     const Int64 column { std::clamp<Int64>(Int64(std::floor(local.x() / m_m.slot.width())), 0, Model::Columns - 1) };
     const Int64 row { std::clamp<Int64>(Int64(std::floor(local.y() / m_m.slot.height())), 0, Model::Rows - 1) };
     const size_t slot { size_t(row) * Model::Columns + size_t(column) };
@@ -1622,6 +1663,7 @@ void LaunchpadSurface::updateDrag() noexcept
     if (gapHere && slot == gap)
     {
         setOver(nullptr);
+        m_drag.slotSince = Clock::now();
         return;
     }
 
@@ -1632,9 +1674,11 @@ void LaunchpadSurface::updateDrag() noexcept
     if (thereIndex < page.size())
         there = page[thereIndex].get();
 
-    // Over its icon: held there, they're grouped (apps only). Beside it: it takes that place
+    // Over its icon: held there, they're grouped (apps only), and nothing moves meanwhile (the
+    // group stays where it's aimed at). Beside it: it takes that place
     const SkPoint center { slotPos(slot) + SkPoint::Make(m_m.slot.width() * 0.5f, m_m.icon * 0.5f) };
-    const bool overIcon { there && !m_drag.item->folder && std::abs(pos.x() - center.x()) < m_m.icon * 0.36f && std::abs(pos.y() - center.y()) < m_m.icon * 0.5f };
+    const SkScalar zone { m_m.icon * (there && there == m_drag.over ? KeepOverZone : OverZone) };
+    const bool overIcon { there && !m_drag.item->folder && std::abs(probe.x() - center.x()) < zone && std::abs(probe.y() - center.y()) < zone };
 
     if (overIcon)
     {
@@ -1656,14 +1700,18 @@ void LaunchpadSurface::updateDrag() noexcept
         return;
     }
 
+    // Just left an icon: the wait for making room starts now (passing over items moves nothing)
+    if (m_drag.over)
+        m_drag.slotSince = Clock::now();
+
     setOver(nullptr);
 
-    // It takes the place under the pointer: the item there moves to where the gap was (towards
+    // It takes the place under it: the item there moves to where the gap was (towards
     // the end if the gap was before it, towards the start otherwise), so the place it's dragged
     // over is always the one it gets. Past the last item: the end.
     const size_t index { there ? std::min(slot, page.size()) : page.size() };
 
-    if (gapHere && MsSince(m_drag.slotSince) < ReflowMs)
+    if (MsSince(m_drag.slotSince) < ReflowMs)
         return;
 
     if (!gapHere || index != m_drag.gapIndex)
@@ -1692,6 +1740,14 @@ void LaunchpadSurface::drop() noexcept
 
         if (m_dnd && m_dnd->dragging())
             m_dnd->cancel();
+    }
+
+    // A search result: nothing moved
+    if (drag.result)
+    {
+        drag.view->setViewOpacity(1.f);
+        update();
+        return;
     }
 
     if (drag.inFolder && m_folder)
