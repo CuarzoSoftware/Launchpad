@@ -6,7 +6,7 @@
   </a>
 </p>
 
-> This project is part of the [Cuarzo Framework](https://github.com/CuarzoSoftware/Cuarzo). Follow the instructions there to build and install it.
+> This project is part of the [Cuarzo Framework](https://cuarzosoftware.github.io/CuarzoSoftware/). Follow the instructions there to build and install it.
 
 The app launcher of Cuarzo OS (`cz-launchpad`), built on Marco and Kay, like macOS's Launchpad: every app, in pages, over the blurred desktop picture.
 
