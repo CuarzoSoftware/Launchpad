@@ -7,6 +7,8 @@
 #include <CZ/XDG/XDGKit.h>
 #include <CZ/XDG/XDGDesktopEntry.h>
 #include <CZ/AssetBroker/ABCore.h>
+#include <CZ/AssetBroker/ABIconPluginManager.h>
+#include <CZ/AssetBroker/ABUtils.h>
 #include <CZ/AssetBroker/ABIconKey.h>
 #include <CZ/Core/CZBus.h>
 #include <CZ/Core/CZTime.h>
@@ -36,6 +38,8 @@ Launchpad::Launchpad() noexcept
 
     if (ab)
         ab->setXDGKit(xdgkit);
+
+    initIconPlugins();
 
     // Apps get their own systemd scope, like those launched from the dock (it knows they run)
     XDGDesktopEntry::SetScopeLauncher("cuarzo");
@@ -295,16 +299,51 @@ std::shared_ptr<RImage> Launchpad::requestIcon(const std::string &appId, Int32 p
     if (std::find(m_iconQueue.begin(), m_iconQueue.end(), request) == m_iconQueue.end())
         m_iconQueue.emplace_back(request);
 
-    if (!m_iconsScheduled)
-    {
-        m_iconsScheduled = true;
-        CZTimer::OneShot(1, [](CZTimer*){
-            if (Launchpad *launchpad { GetLaunchpad() })
-                launchpad->loadIcons();
-        });
-    }
-
+    scheduleIconLoads();
     return other;
+}
+
+void Launchpad::scheduleIconLoads() noexcept
+{
+    if (m_iconsScheduled)
+        return;
+
+    m_iconsScheduled = true;
+    CZTimer::OneShot(1, [](CZTimer*){
+        if (Launchpad *launchpad { GetLaunchpad() })
+            launchpad->loadIcons();
+    });
+}
+
+void Launchpad::initIconPlugins() noexcept
+{
+    if (!ab)
+        return;
+
+    iconPlugins = ABIconPluginManager::GetOrMake();
+
+    if (!iconPlugins)
+        return;
+
+    // Its icon drawn again (or another one now): the sizes shown are loaded again, the old ones
+    // shown meanwhile
+    for (auto *signal : { &iconPlugins->onPluginAdded, &iconPlugins->onPluginRemoved, &iconPlugins->onIconChanged })
+        signal->subscribe(this, [this](const std::string &appId){
+            const auto it { m_icons.find(appId) };
+
+            if (it == m_icons.end())
+                return;
+
+            if (ab)
+                ab->forgetAppIcon(appId);
+
+            for (const auto &[size, image] : it->second)
+                if (const std::pair<std::string, Int32> request { appId, size };
+                    std::find(m_iconQueue.begin(), m_iconQueue.end(), request) == m_iconQueue.end())
+                    m_iconQueue.emplace_back(request);
+
+            scheduleIconLoads();
+        });
 }
 
 void Launchpad::loadIcons() noexcept
@@ -323,11 +362,17 @@ void Launchpad::loadIcons() noexcept
         const auto &[appId, pixels] { m_iconQueue[done++] };
         std::shared_ptr<RImage> image;
 
+        // Drawn by the app itself, unless the user picked another icon (as the dock shows it)
+        if (iconPlugins && iconPlugins->has(appId) && !(xdgkit && ABUtils::AppIconPicked(*xdgkit, appId)))
+            image = iconPlugins->icon(appId, pixels);
+
         // Cached by the ABCore (and shared with the other apps through the service)
-        if (ab)
+        if (!image && ab)
             image = ab->icon(ABIconKey::App(appId, 256), { pixels, pixels }); // As the dock shows it
 
+        // Loaded again (see initIconPlugins()): replaces the old one
         auto &sizes { m_icons[appId] };
+        std::erase_if(sizes, [pixels](const auto &size){ return size.first == pixels; });
         sizes.emplace_back(pixels, std::move(image));
 
         if (sizes.size() > SizesKept)
@@ -340,13 +385,7 @@ void Launchpad::loadIcons() noexcept
     m_iconQueue.erase(m_iconQueue.begin(), m_iconQueue.begin() + Int64(done));
 
     if (!m_iconQueue.empty())
-    {
-        m_iconsScheduled = true;
-        CZTimer::OneShot(1, [](CZTimer*){
-            if (Launchpad *launchpad { GetLaunchpad() })
-                launchpad->loadIcons();
-        });
-    }
+        scheduleIconLoads();
 
     for (const std::string &appId : loaded)
         onIconLoaded.notify(appId);

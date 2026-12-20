@@ -14,7 +14,7 @@
 #include <unordered_map>
 #include <vector>
 
-namespace CZ { class MApp; class MScreen; class XDGKit; class ABCore; class CZBus; class RImage; }
+namespace CZ { class MApp; class MScreen; class XDGKit; class ABCore; class ABIconPluginManager; class CZBus; class RImage; }
 struct sd_bus_slot;
 
 class LaunchpadSurface;
@@ -42,6 +42,7 @@ public:
     std::shared_ptr<MApp> marco;
     std::shared_ptr<XDGKit> xdgkit;
     std::shared_ptr<ABCore> ab;
+    std::shared_ptr<ABIconPluginManager> iconPlugins; // Icons apps draw themselves (e.g. Calendar's, today's date)
     Apps apps;
     Model model;
     std::unique_ptr<LaunchpadSurface> surface;
@@ -88,6 +89,8 @@ public:
 private:
     std::shared_ptr<RImage> requestIcon(const std::string &appId, Int32 pixels) noexcept;
     void loadIcons() noexcept;
+    void scheduleIconLoads() noexcept;
+    void initIconPlugins() noexcept;
     void preloadIcons() noexcept;
     void watchScreen(MScreen &screen) noexcept;
     void initBus() noexcept;
