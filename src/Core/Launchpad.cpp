@@ -17,10 +17,6 @@
 
 namespace fs = std::filesystem;
 
-// Cuarzo's icon theme first (like the dock), then what it lacks
-#define LAUNCHPAD_ICON_THEME "WhiteSur-light"
-#define LAUNCHPAD_FALLBACK_ICON_THEME "WhiteSur"
-
 static Launchpad *_launchpad;
 
 Launchpad *GetLaunchpad() noexcept { return _launchpad; }
@@ -265,21 +261,6 @@ void Launchpad::launch(const std::string &appId) noexcept
 
 /* ------------------------------------------- Assets ------------------------------------------- */
 
-static ABIconKey IconKey(const Apps &apps, const std::string &appId) noexcept
-{
-    ABIconKey key;
-    key.size = 256;
-    key.themes = { LAUNCHPAD_ICON_THEME, LAUNCHPAD_FALLBACK_ICON_THEME, "" };
-
-    if (const AppInfo *app { apps.find(appId) }; app && !app->icon.empty())
-        key.names.emplace_back(app->icon);
-
-    key.names.emplace_back(appId);
-    key.names.emplace_back("application-default-icon");
-    key.names.emplace_back("application-x-executable");
-    return key;
-}
-
 AKImageFrame::ImageProvider Launchpad::iconProvider(const std::string &appId) noexcept
 {
     return [appId](Int32 pixels, Int32) -> std::shared_ptr<RImage> {
@@ -344,7 +325,7 @@ void Launchpad::loadIcons() noexcept
 
         // Cached by the ABCore (and shared with the other apps through the service)
         if (ab)
-            image = ab->icon(IconKey(apps, appId), { pixels, pixels });
+            image = ab->icon(ABIconKey::App(appId, 256), { pixels, pixels }); // As the dock shows it
 
         auto &sizes { m_icons[appId] };
         sizes.emplace_back(pixels, std::move(image));
